@@ -1,0 +1,1204 @@
+
+// import { http } from 'http';
+import os from "os";
+import fs from "fs";
+import path from "path"
+import { fileURLToPath } from "url";
+import express from "express";
+import cors from "cors";
+import readline from "readline";
+import expressOpenIdConnect from "express-openid-connect";
+import { DateTime } from "luxon";
+import { transports, createLogger, format } from 'winston';
+import { createProxyMiddleware } from "http-proxy-middleware";
+import dotenv from "dotenv";
+import nodemailer from "nodemailer";
+import { execSync } from "child_process"
+
+// import { axios } from 'axios';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const app = express();
+app.use(cors());
+const { auth, requiresAuth } = expressOpenIdConnect;
+dotenv.config();
+const allowedOrigins = ['https://operations.toyota-europe.com', 'https://operationsa.toyota-europe.com'];
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+
+  // Check if the origin is in the allowedOrigins list
+  if (allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Credentials', 'true'); // Allow credentials if necessary
+  }
+
+  // Handle preflight requests
+  if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Max-Age', '86400'); // Cache preflight response for 24 hours
+      return res.sendStatus(204); // Send 204 No Content
+  }
+
+  next();
+});
+
+
+//const fetch = require('node-fetch');
+const fetch = (...args) => import('node-fetch').then(({
+  default: fetch
+}) => fetch(...args));
+const logger = createLogger({
+  format: format.combine(
+    format.timestamp({
+      format: 'YY-MM-DD HH:mm:ss'
+    }),
+    format.json()
+  ),
+  transports: [
+    new transports.File({
+      "filename": 'd:\\Operations\\log\\app.log'
+    })
+  ]
+});
+logger.info('Starting...')
+const strHost = os.hostname()
+if (strHost == "BEEVEHOIIIS01") {
+  const str_sn_ws_uri = 'https://toyotaeurope.service-now.com/api/now/table/em_event'
+  const str_sn_ws_authentication = "c3RvbmVicmFuY2hfcHJvZF9pbnRlZ3JhdGlvbjpzdDBuZWJyYW5jSHByb2RJbnQ="
+  const str_sb_uri = "sbmftp.toyota-europe.com"
+  const str_sb_authentication = "b3BzLnN2YzoxMFNub3dFdmVyeURheQ=="
+  const str_udmg_uri = "10.100.14.73"
+  const str_udmg_server = "SFTP-PROD"
+  const str_udmg_port = "20080"
+  const str_udmg_user = "admin"
+  const str_udmg_password = "9SyYE_.u5CF05rjR6O?ztgVFS?vcJ#Ow,$?uigPV"
+  const str_netapp_path = "\\\\150.45.87.129\\mftprod"
+  const str_netapp_user = "common\\mft"
+  const str_netapp_password = 'J*22@uGCP'
+} else {
+  const str_sn_ws_uri = 'https://toyotaeuropeuat.service-now.com/api/now/table/em_event'
+  const str_sn_ws_authentication = "SVRPTVdlYlNydlVzZXI6SXRvbVdlYjAx=="
+  const str_sb_uri = "sbmfta.toyota-europe.com"
+  const str_sb_authentication = "b3BzLnN2Yzo1MFNub3dFdmVyeURheQ=="
+  const str_udmg_uri = "10.100.114.70"
+  const str_udmg_server = "SFTP-TEST"
+  const str_udmg_port = "20080"
+  const str_udmg_user = "admin"
+  const str_udmg_password = "eegcrL+jEN?U_3q0aptz2NDaQW+qyT3Qtsd@$3@A"
+  const str_netapp_path = "\\\\150.45.86.72\\mftacc"
+  const str_netapp_user = "common\\mftacc"
+  const str_netapp_password = 'HQP&t7gP\\\\'
+}
+app.use('/includes', express.static('../Website/includes'));
+app.use('/includes/images', express.static('../Website/includes/images'));
+app.use('/images', express.static('../Website/images'));
+app.use(express.json());
+app.use(express.urlencoded({
+  extended: true
+}));
+// app.use(
+//   auth({
+//     authRequired: false,
+//     auth0Logout: true,
+//     session: {
+//       //@ts-ignore
+//       cookie: {
+//         domain: '.toyota-europe.com'
+//       }
+//     },
+//     issuerBaseURL: process.env.ISSUER_BASE_URL,
+//     baseURL: process.env.BASE_URL,
+//     clientID: process.env.CLIENT_ID,
+//     secret: process.env.SECRET,
+//     idpLogout: true,
+//   })
+// );
+app.use(
+  auth({
+    authRequired: false,
+    issuerBaseURL: process.env.ISSUER_BASE_URL,
+    baseURL: process.env.BASE_URL,
+    clientID: process.env.CLIENT_ID,
+    secret: process.env.SECRET,
+  })
+);
+
+
+try {
+  execSync(`net use F: ${SB_NETAPP_PATH} /user:${SB_NETAPP_USER} "${SB_NETAPP_PASSWORD}"`, { stdio: 'ignore' });
+  console.log(`Successfully mapped ${SB_NETAPP_PATH} to F:`);
+} catch (error) {
+  console.error('Error mapping network drive:', error.message);
+}
+
+// var arrUsers = fs.readFileSync("userlist.txt").toString().toLowerCase().split(/\r?\n/);
+
+
+// NORMAL users (masked data)
+var arrUsers = fs.existsSync("userlist.txt")
+  ? fs.readFileSync("userlist.txt").toString().toLowerCase().split(/\r?\n/).filter(Boolean)
+  : [];
+
+// ADMINS (full data)
+var arrAdmins = fs.existsSync("adminlist.txt")
+  ? fs.readFileSync("adminlist.txt").toString().toLowerCase().split(/\r?\n/).filter(Boolean)
+  : [];
+
+
+var arrROUsers = fs.readFileSync("readuserlist.txt").toString().toLowerCase().split(/\r?\n/);
+
+function propertiesToArray(obj) {
+  const isObject = val =>
+    val && typeof val === 'object' && !Array.isArray(val);
+
+  const addDelimiter = (a, b) =>
+    a ? `${a}.${b}` : b;
+
+  const paths = (obj = {}, head = '') => {
+    return Object.entries(obj)
+      .reduce((product, [key, value]) => {
+        let fullPath = addDelimiter(head, key)
+        return isObject(value) ?
+          product.concat(paths(value, fullPath)) :
+          product.concat(fullPath)
+      }, []);
+  }
+
+  return paths(obj);
+}
+
+
+
+// Serve React build
+const clientDist = path.join(__dirname, "frontend/dist");
+app.use(express.static(clientDist));
+const API_BASE = "http://127.0.0.1:4000";
+
+
+
+app.get('/LBConfig/disable', function (req, res) {
+  logger.info(`Disable ${req.query.server}`)
+  var $thisServer = req.query.server
+  var $thisAction = "disable"
+  req = {
+    "body": {
+      "table": "loopback_config",
+      "data": {
+        "active": "False"
+      },
+      "condition": [{
+        "field": "server",
+        "operator": "=",
+        "value": req.query.server
+      }]
+    }
+  }
+
+  fetch(`http://127.0.0.1:4000/generic/update`, {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      objResp = JSON.parse(response)
+      if (objResp.rowsAffected == 0) {
+        res.status(200).send({
+          "server": $thisServer,
+          "action": $thisAction,
+          "success": "false",
+          "message": `Server '${$thisServer}' was not found`
+        })
+      } else {
+        res.status(200).send({
+          "server": $thisServer,
+          "action": $thisAction,
+          "success": "true",
+          "message": `Server '${$thisServer}' was disabled`
+        })
+      }
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+  logger.info('Updated')
+})
+app.get('/LBConfig/enable', function (req, res) {
+  logger.info(`Enable ${req.query.server}`)
+  var $thisServer = req.query.server
+  var $thisAction = "enable"
+  req = {
+    "body": {
+      "table": "loopback_config",
+      "data": {
+        "active": "True"
+      },
+      "condition": [{
+        "field": "server",
+        "operator": "=",
+        "value": req.query.server
+      }]
+    }
+  }
+  fetch(`http://127.0.0.1:4000/generic/update`, {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      objResp = JSON.parse(response)
+      if (objResp.rowsAffected == 0) {
+        res.status(200).send({
+          "server": $thisServer,
+          "action": $thisAction,
+          "success": "false",
+          "message": `Server '${$thisServer}' was not found`
+        })
+      } else {
+        res.status(200).send({
+          "server": $thisServer,
+          "action": $thisAction,
+          "success": "true",
+          "message": `Server '${$thisServer}' was enabled`
+        })
+      }
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+  logger.info('Updated')
+})
+
+app.post('/DeviceCount', function (req, res) {
+  logger.info('Called DeviceCount ...')
+  logger.info(JSON.stringify(req.body))
+  // logger.info(req.body.startDate)
+  // logger.info(req.body.type)
+  // var strStartDate = '2023-03-01 00:00:00'
+  var strType = req.body.type
+  fetch(`http://127.0.0.1:4000/DeviceCount`, {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(response)
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+
+
+// app.get('/log', function (req, res) {
+
+//   strAppLog = ""
+//   strServerLog = ""
+
+//   var strPage = fs.readFileSync(`D:/Operations/Website/NodeJSLogs.html`).toString();
+//   var lineReaderApp = readline.createInterface({
+//     input: require('fs').createReadStream("D:/Operations/log/app.log")
+//   });
+
+//   lineReaderApp.on('line', function (line) {
+//     objLine = JSON.parse(line)
+//     strAppLog += "<div class='clLine'><span class='clTime'>" + objLine.timestamp + "&nbsp;&nbsp;</span><span class='cl" + objLine.level + "'><code>" + objLine.message + "</code></span></div>"
+//   });
+//   lineReaderApp.on('close', function () {
+//     var lineReaderServer = readline.createInterface({
+//       input: require('fs').createReadStream("D:/Operations/log/server.log")
+//     });
+//     lineReaderServer.on('line', function (line) {
+//       objLine = JSON.parse(line)
+//       strServerLog += "<div class='clLine'><span class='clTime'>" + objLine.timestamp + "&nbsp;&nbsp;</span><span class='cl" + objLine.level + "'><code>" + objLine.message + "</code></span></div>"
+//     });
+
+//     lineReaderServer.on('close', function () {
+
+//       strPage = strPage.replaceAll('##appLog##', strAppLog)
+//       strPage = strPage.replaceAll('##serverLog##', strServerLog)
+
+//       res.status(200).send(strPage)
+//     })
+//   });
+  // strAppLog = ""
+  // rl.on('line', (input) => {
+  //   objLine = JSON.parse(input)
+  //   strAppLog += "<div class='clTime'>"+objLine.timestamp+"</div><div class='cl"+objLine.level+"'>"+objLine.message+"</div><br>"
+  // });
+  // var strAppLog = fs.readFileSync(`D:/Operations/log/app.log`).toString();
+  // var objAppLog = JSON.parse(strAppLog)
+
+  // var strServerLog = fs.readFileSync(`D:/Operations/log/server.log`).toString();
+  // var objServerLog = JSON.parse(strServerLog)
+
+// })
+
+app.get('/testmail', function (req, res) {
+  logger.info("hi")
+  var transporter = nodemailer.createTransport({
+    host: "150.45.91.1",
+    port: 25,
+    secure: false,
+    tls: {
+      rejectUnauthorized: false
+    }
+  })
+  // var transporter = nodemailer.createTransport(poolConfig)
+  var message = {
+    from: "operations.zos@toyota-europe.com",
+    to: "jean-pierre.bibaud@external.toyota-europe.com",
+    subject: "Test",
+    text: "Test message",
+    html: "<p>HTML version of the message</p>"
+  };
+  try {
+    transporter.sendMail(message)
+  } catch (err) {
+    logger.info(err);
+    res.status(500).send("Failed")
+  }
+  res.status(200).send("Sent")
+})
+
+app.post('/generic/sendMail', function (req, res) {
+  logger.info(`Performing generic sendMail`)
+  logger.info(JSON.stringify(req.body))
+  objmail = req.body
+  objmail.from = "operations.zos@toyota-europe.com"
+
+  var transporter = nodemailer.createTransport({
+    host: "150.45.91.1",
+    port: 25,
+    secure: false,
+    tls: {
+      rejectUnauthorized: false
+    }
+  })
+  try {
+    transporter.sendMail(objmail)
+  } catch (err) {
+    logger.info(err);
+    res.status(500).send("Failed")
+  }
+  res.status(200).send("Sent")
+})
+app.get('/', requiresAuth(), function (req, res) {
+  logger.info(`redirected to Contacts`)
+  res.redirect('/Contacts');
+})
+
+app.get('/whoami', requiresAuth(), function (req, res) {
+  logger.info('whoami')
+  res.send(req.oidc.user['On Premise samaccount']);
+})
+app.get('/getUser', requiresAuth(), function (req, res) {
+  logger.info('getUser')
+  res.send(req.oidc.user['On Premise samaccount']);
+})
+
+app.get('/getMail', requiresAuth(), function (req, res) {
+  logger.info('getMail')
+  res.send(JSON.stringify(req.oidc.user))
+  // fetch(`https://login.microsoftonline.com/common/oauth2/v2.0/authorize`, {
+  //     method: 'GET',
+  //     headers: {
+  //       'Content-Type': 'application/json'
+  //     }
+  //   }).then((response) => response.text())
+  //   .then(response => {
+  //     res.status(200).send(response)
+  //   }).catch(err => {
+  //     logger.info(err);
+  //     res.status(500).send("Failed")
+  //   });
+})
+app.get('/oauth', requiresAuth(), function (req, res) {
+
+
+  obj = req.oidc.user
+  str = ""
+  const result = propertiesToArray(obj)
+  console.log(result)
+  Object.getOwnPropertyNames(obj).forEach((val, idx, array) => {
+    str += `${val} -> ${obj[val]}<br>`
+  });
+})
+
+app.get('/user', async (req, res) => {
+
+  res.send(req.user);
+  // ...
+});
+
+// function genericFetch(op, req, res) {
+  // logger.info(`Performing generic ${op}`)
+  // fetch(`http://127.0.0.1:4000/generic/${op}`, {
+function genericFetch(op, req, res) {
+  logger.info(`Performing generic ${op}`);
+  logger.info(`Contacts access by: ${userEmail}`);
+  logger.info(`Is Admin: ${arrAdmins.includes(userEmail)}`);
+  logger.info(`Is User: ${arrUsers.includes(userEmail)}`);
+
+    
+      // const userEmail = req.oidc?.user?.email?.toLowerCase() || "";
+
+      const userEmail =
+  (
+    req.oidc?.user?.email ||
+    req.oidc?.user?.preferred_username ||
+    ""
+  ).toLowerCase();
+
+      const isAdmin = arrAdmins.includes(userEmail);
+      const isUser  = arrUsers.includes(userEmail);
+    
+      // Block unknown users
+      if (!isAdmin && !isUser) {
+        logger.info(`Access denied for unknown user: ${userEmail}`);
+        return res.status(403).send("Access denied");
+      }
+    
+      logger.info(`Page access allowed for: ${userEmail}`);
+    fetch(`http://127.0.0.1:4000/generic/${op}`, {
+        method: 'POST',
+        body: JSON.stringify(req.body),
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      })
+      .then((response) => response.text())
+      .then(response => {
+    
+        logger.info("Contacts select payload keys: " + Object.keys(req.body));
+
+        // 🔐 SECURITY FILTER ONLY FOR CONTACTS SELECT
+        if (op === "select" && req.body?.table === "Contacts" && !isAdmin) {
+
+          const obj = JSON.parse(response);
+        
+          if (obj.recordsets && Array.isArray(obj.recordsets[0])) {
+        
+            obj.recordsets[0].forEach(row => {
+        
+              // 🔐 MASK SENSITIVE DATA ONLY
+              row.password = "******";
+        
+              // Keep fields present but harmless
+              row.url      = row.url      ? "" : row.url;
+              row.contact1 = row.contact1 ? "" : row.contact1;
+              row.email1   = row.email1   ? "" : row.email1;
+              row.phone1   = row.phone1   ? "" : row.phone1;
+        
+            });
+          }
+          
+        
+          logger.info(`Contacts masked safely for non-admin: ${userEmail}`);
+          return res.status(200).send(JSON.stringify(obj));
+        }
+        
+        
+        
+    
+        // Admins or non-contact queries
+        res.status(200).send(response);
+    
+      })
+      .catch(err => {
+        logger.info(err);
+        res.status(500).send("Failed");
+      });
+    }
+    
+
+
+
+app.get('/sayhi', requiresAuth(), function (req, res) {
+  if (req.oidc.user.email) {
+    res.send(`Welcome`);
+    logger.error('really said Hi')
+  } else {
+    res.send(`away`);
+  }
+})
+app.post('/subWorkflow', function (req, res) {
+  logger.info(`Request to submit Stonebranch (${$str_sb_uri}) Workflow: ${JSON.stringify(req.body)}`)
+  fetch(`http://${$str_sb_uri}:8080/uc/resources/task/ops-task-launch/`, {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        "Authorization": "Basic " + $str_sb_authentication,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(response)
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+app.post('/generic/select', function (requ, resp) {
+  genericFetch("select", requ, resp)
+})
+app.post('/generic/selectPag', function (requ, resp) {
+  genericFetch("selectPag", requ, resp)
+})
+app.post('/generic/update', function (requ, resp) {
+  genericFetch("update", requ, resp)
+})
+app.post('/generic/add', function (requ, resp) {
+  genericFetch("add", requ, resp)
+})
+app.post('/generic/delete', function (requ, resp) {
+  genericFetch("delete", requ, resp)
+})
+
+
+
+function standardPageFetch(req, res) {
+  //List of sites which can be accessed by RO user
+  var arrROSites = [
+    "menu",
+    "dashboard",
+    "weplan",
+    "daglist",
+    "transfers",
+    "sbincoming",
+    "pushextlogs",
+    "fileretrieval",
+    "capacity",
+    "mfjobrun",
+    "devicecount",
+    "lblogs",
+    "udmglogs",
+  ]
+  var strSiteName = req.path.substring(1)
+  const strEmailUser = req.oidc.user.email
+  const strUserID = req.oidc.user['On Premise samaccount']
+  logger.info(`${strEmailUser} (${strUserID}) Called ${strSiteName}...`)
+  var strWebsitePath = 'D:/Operations/Website/'
+  var strSiteAccess = "restricted"
+  var strPageDenied = `${strWebsitePath}AccessDenied.html`
+  var intDeniedHTMLCode = 403
+  var strPageNotFound = `${strWebsitePath}NotFound.html`
+  var intNotFoundHTMLCode = 404
+  var strUserAccess = "None"
+  var strPage = ""
+  var intHTMLCode = 0
+  //Find out what kind of a user we have
+  if (arrUsers.includes(strEmailUser)) {
+    var strUserAccess = "high"
+  } else if (arrROUsers.includes(strEmailUser)) {
+    var strUserAccess = "ro"
+  } else {
+    var strUserAccess = "none"
+    // strFilePath = strPageDenied
+    // intHTMLCode = intDeniedHTMLCode 
+  }
+  //Find out what kind of a site he wants
+  if (arrROSites.includes(strSiteName.toLowerCase())) {
+    var strSiteAccess = "ro"
+  }
+
+  logger.info(`Checking site: ${strSiteName.toLowerCase()}`)
+  logger.info(`Site Access: ${strSiteAccess}`)
+  logger.info(`Checking user: ${strEmailUser}`)
+  logger.info(`User Access: ${strUserAccess}`)
+  var strFilePath = ""
+  switch (strUserAccess) {
+    case "none":
+      var strPage = strPageDenied
+      var intHTMLCode = intDeniedHTMLCode
+      break
+    case "high":
+      strFilePath = `${strWebsitePath}${strSiteName}.html`
+      if (!(fs.existsSync(strFilePath))) {
+        var strPage = strPageNotFound
+        var intHTMLCode = intNotFoundHTMLCode
+      } else {
+        var strPage = strFilePath
+        var intHTMLCode = 200
+      }
+      break
+    case "ro":
+      //if access is not RO check if there is a RO version
+      if (strSiteAccess == "restricted") {
+        strFilePath = `${strWebsitePath}${strSiteName}RO.html`
+        if (!(fs.existsSync(strFilePath))) {
+          var strPage = strPageDenied
+          var intHTMLCode = intDeniedHTMLCode
+        } else {
+          var strPage = strFilePath
+          var intHTMLCode = 200
+        }
+      } else {
+        strFilePath = `${strWebsitePath}${strSiteName}.html`
+        if (!(fs.existsSync(strFilePath))) {
+          var strPage = strPageNotFound
+          var intHTMLCode = intNotFoundHTMLCode
+        } else {
+          var strPage = strFilePath
+          var intHTMLCode = 200
+        }
+      }
+      break
+  }
+
+  logger.info(`File Path Checked: ${strFilePath}`)
+
+  let strContent = fs.readFileSync(strPage).toString()
+  strContent = strContent.replaceAll('##strUserID##', strUserID)
+  strContent = strContent.replaceAll('##strEmailUser##', strEmailUser)
+  strContent = strContent.replaceAll('##strSiteName##', strSiteName)
+  strContent = strContent.replaceAll('##strSBControllerURL##', process.env.SB_CONTROLLER_URL)
+  res.status(intHTMLCode).send(strContent)
+}
+app.post('/Capacity/getCapacityData', requiresAuth(), function (req, res) {
+  logger.info("here")
+  logger.info(req)
+  logger.info("there")
+  fetch('http://127.0.0.1:4000/Capacity/getData', {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(JSON.stringify(JSON.parse(response).recordsets[0]))
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+app.post('/Capacity/getTransferCountBySites', requiresAuth(), function (req, res) {
+  logger.info("here")
+  logger.info(req)
+  logger.info("there")
+  fetch('http://127.0.0.1:4000/Capacity/getTransferCountBySites', {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(JSON.stringify(JSON.parse(response).recordsets[0]))
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+app.get('/MFJobRun/addRecord', function (req, res) {
+  // res.status(200).send("OK")
+  logger.info("reached app.js")
+  // logger.info(req)
+  logger.info(JSON.stringify(req.query))
+  let strDate = req.query.rDate
+  let strTime = req.query.rTime
+  const runDate = DateTime.fromFormat(strDate + strTime, "yyMMddHHmmss");
+  delete req.query.rDate
+  delete req.query.rTime
+  req.query.eventTime = runDate.toFormat('yyyy-MM-dd HH:mm:ss')
+  let objInsert = {
+    "table": "MFJobRun",
+    "data": req.query
+  }
+  logger.info(JSON.stringify(objInsert))
+  fetch('http://127.0.0.1:4000/generic/add', {
+      method: 'POST',
+      body: JSON.stringify(objInsert),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      logger.info(`returned 200 with response '${response}'`)
+      res.status(200).send(response)
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+app.post('/MFJobRun/addRecords', function (req, res) {
+  // res.status(200).send("OK")
+  logger.info("reached app.js")
+  logger.info(req.query)
+  let objInsert = {
+    "table": "MFJobRun",
+    "data": req.query
+  }
+  logger.info(objInsert)
+  fetch('http://127.0.0.1:4000/generic/addMultiple', {
+      method: 'POST',
+      body: JSON.stringify(objInsert),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(response)
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+app.get('/MFJobRun/Checklist', requiresAuth(), function (req, res) {
+  var strEmailUser = req.oidc.user.email
+  var strCL = req.query.cl
+  logger.info(`${strEmailUser} Called Checklist for ${strCL}...`)
+  var fs = require('fs')
+  var strPage = fs.readFileSync(`D:/Operations/Website/AccessDenied.html`).toString();
+  var intHTMLCode = 403
+
+  if (arrROUsers.includes(strEmailUser)) {
+    var strPage = fs.readFileSync(`D:/Operations/Website/MFJobRun/${strCL}Checklist.html`).toString();
+    strPage = strPage.replaceAll('##strEmailUser##', strEmailUser)
+    var intHTMLCode = 200
+  }
+  res.status(intHTMLCode).send(strPage)
+})
+
+
+const port = process.env.PORT || 3000;
+app.listen(port, () => {
+  logger.info(`Listening on port ${port}`)
+})
+
+app.post('/lbConfig/lastRun', function (req, res) {
+  logger.info(`Performing generic lbConfig/lastRun`)
+  fetch(`http://127.0.0.1:4000/lbConfig/lastRun`, {
+      method: 'POST',
+      body: JSON.stringify(req.body),
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).then((response) => response.text())
+    .then(response => {
+      res.status(200).send(response)
+    }).catch(err => {
+      logger.info(err);
+      res.status(500).send("Failed")
+    });
+})
+
+
+// Function to obtain a JWT token
+async function getJwtToken() {
+  var objPayload = JSON.stringify({
+    "username":str_udmg_user,
+    "password":str_udmg_password,
+    "service":"udmg"
+  });
+  var response = await fetch(`http://${str_udmg_uri}:${str_udmg_port}/service/auth/local`, {
+    method: 'POST',
+    body: objPayload,
+    headers: {
+      'Content-Type': 'application/json;charset=UTF-8',
+      'accept':'application/json'
+    },
+  });
+
+  strResp = await response.text()
+  strSessionID =  response.headers.get('x-session-id')
+  // strSessionID = await response.headers['x-session-id']
+  strToken = JSON.parse(strResp).token
+  logger.info('strResp: ' + strResp)
+  logger.info('strSessionID: ' + strSessionID)
+  // logger.info('payload: ' + strPayload)
+  objresponse = {"jwt":strToken,"sessionid":strSessionID}
+  return JSON.stringify(objresponse)
+}
+async function callAPI(objCreds,strPath,strMethod="GET",objPayload="") {
+  objCall = {
+    method: strMethod,
+    headers: {
+      'accept':'application/json',
+      'Content-Type':'application/json;charset=UTF-8',
+      'Authorization': `Bearer ${objCreds.jwt}`,
+      'X-Session-ID':objCreds.sessionid,
+    },
+  };
+  if (strMethod == "POST" || strMethod == "PATCH") {objCall.body = JSON.stringify(objPayload) }
+  var response = await fetch(`http:\\${str_udmg_uri}:${str_udmg_port}\\${strPath}`, objCall)
+  strRespText = await response.text()
+  strRespStatus = response.status
+  if (strRespStatus == 200){
+    logger.info('Worked: status 200')
+    return strRespText
+  } else if (strRespStatus == 201){
+    logger.info('Worked: status 201')
+    return `{"result":"OK"}`
+  } else if (strRespStatus == 204){
+    logger.info('Worked: status 204')
+    return `{"result":"OK"}`
+  } else {
+    logger.info('Failed: ' + strRespText)
+    return `{"result":"Failed","message":"${strRespText.trim()}"}`
+  }
+}
+app.get('/UDMG/account/check', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Check`)
+  try {
+    strPartnerCode = req.query.partnerCode
+    logger.info(`Checking ${strPartnerCode}`)
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    var strAccount = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strPartnerCode}-${str_udmg_server}`)
+    if (strAccount.substring(0,2) == "no"){
+      res.status(201).send(strAccount)
+    } else {
+      res.status(200).send(strAccount)
+    }
+  } catch (error) {
+    // Handle errors
+    logger.error('Error check account:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+app.get('/UDMG/account/delete', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Deletion`)
+  try {
+    strPartnerCode = req.query.partnerCode
+    logger.info(`Deleting ${strPartnerCode}`)
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    var strAccount = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strPartnerCode}-${str_udmg_server}`,"DELETE")
+    if (strAccount.substring(0,2) == "no"){
+      res.status(201).send(strAccount)
+    } else {
+      res.status(200).send(strAccount)
+    }
+  } catch (error) {
+    // Handle errors
+    logger.error('Error deleting account:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+app.post('/UDMG/account/update', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Update`)
+  try {
+    strSite = req.body.site
+    strPassword = req.body.password
+    objBody = {
+      "login": strSite,
+      "password": strPassword,
+      "accountname": `${strSite}-${str_udmg_server}`
+    }
+    console.log(strSite)
+    console.log(strPassword)
+    logger.info(`Updating ${strSite}`)
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    var strAccount = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strSite}-${str_udmg_server}`,"GET")
+    objAccount = JSON.parse(strAccount)
+    console.log(JSON.stringify(objAccount))
+    if (objAccount.hasOwnProperty("id")){  //This means the accoutn already exists
+      var strAccount = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strSite}-${str_udmg_server}`,"PATCH",objBody)
+      if (strAccount.substring(0,2) == "no"){
+        res.status(500).send(strAccount)
+      } else {
+        res.status(200).send(`{"result":"OK","message":"Account updated"}`)
+      }
+    } else {
+      console.log(`/service/v1/api/servers/${str_udmg_server}/accounts`)
+      var strAccount = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts`,"POST",objBody)
+      console.log(strAccount)
+      if (strAccount.substring(0,2) == "no"){
+        res.status(500).send(strAccount)
+      } else {
+        res.status(200).send(`{"result":"OK","message":"Account created"}`)
+      }
+    }
+  } catch (error) {
+    // Handle errors
+    logger.error('Error updating account:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.post('/UDMG/account/updatecert', async (req, res) =>  {
+  logger.info(`Updating UDMG Cert`)
+  try { 
+    var strPubKeyName = req.body.pubKeyName
+    var strPubKey = req.body.pubKey
+    var strSite = req.body.site
+    console.log(strSite)
+    console.log(strPubKeyName)
+    console.log(strPubKey)
+    console.log("-------------------------")
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    logger.info(`Checking ${strSite} public key ${strPubKeyName}`)
+    var strCheckCert = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strSite}-${str_udmg_server}/certificates`,"GET")
+    logger.info("strCheckCert: " + strCheckCert)
+    console.log("strCheckCert: " + strCheckCert)
+    objCheckCert = JSON.parse(strCheckCert)
+    var ObjThisCert = objCheckCert.certificates.find((cert) => cert.name === strPubKeyName);
+    if (ObjThisCert){
+      strOldPubKey = ObjThisCert.publicKey
+    } else {
+      strOldPubKey = ""
+    }
+    logger.info(`Value of existing Public key is ${strOldPubKey}`)
+    console.log(strOldPubKey)
+    console.log(strPubKey)
+    if (strOldPubKey == strPubKey){
+      //No need to change
+      res.status(201).json({message:`Public Key ${strPubKeyName} has not changed`})
+      return
+    }
+    if (strOldPubKey != ""){
+      logger.info(`${strSite} has public key ${strPubKeyName} which has changed, so delete it first`) 
+      var strDelCert = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strSite}-${str_udmg_server}/certificates/${strPubKeyName}`,"DELETE")
+      logger.info(`Deleting ${strSite} public key ${strPubKeyName}`)
+      let objDelCert = JSON.parse(strDelCert)
+      if (objDelCert.result != "OK"){
+        res.status(500).json({error:"Something went wrong with deleting a public key"})
+        return
+      }
+    }
+    objBody = {
+      "name": strPubKeyName,
+      "publicKey": strPubKey,
+    }
+    logger.info(`Adding ${strPubKeyName} to ${strSite} public key: ${strPubKey}`)
+    var strAddCert = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts/${strSite}-${str_udmg_server}/certificates`,"POST",objBody)
+    let objAddCert = JSON.parse(strAddCert)
+    logger.info(`Result is ${objAddCert.result}`)
+    if (objAddCert.result == "OK"){
+      res.status(200).json({message:`Public Key ${strPubKeyName} has been updated`})
+      return
+    } else if (objAddCert.result == "Failed"){
+      res.status(500).json({message:objAddCert.message})
+      return
+    } else {
+      res.status(500).json({error:"Something went wrong with adding a public key"})
+    }
+  } catch (error) {
+    // Handle errors
+    logger.error('Error updating cert:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.post('/UDMG/account/create', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Creation`)
+  strPartnerCode = req.body.data.partnerCode
+  strPassword = req.body.data.password
+  // Need to do these 2 or 3 things
+  // $objResult = callAPI $strToken "POST" "servers/$strUDMGServer/accounts" -Body $objBody
+  // $objResult = callAPI $strToken "PUT" "sb_servers/$strUDMGServer/accounts/$account/authorize/$folder-ALL/$ruletype"
+  // $objResult = callAPI $strToken "POST" "sb_servers/$strUDMGServer/accounts/$account/certificates" -Body $objBody
+  // res.status(200).send(strPassword)
+  try {
+    objBody = {
+      "login": strPartnerCode,
+      "password": strPassword,
+      "accountname": `${strPartnerCode}-${str_udmg_server}`
+    }
+    logger.info(`Creating ${strPartnerCode}`)
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    var objReturn = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts`,"POST",objBody)
+    // jsReturn=JSON.parse(objReturn)
+    res.status(200).json(objReturn)
+  } catch (error) {
+    // Handle errors
+    logger.error('Error creating an account:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+  logger.info(JSON.stringify(objReturn))
+});
+app.get('/UDMG/accounts/list', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Listing`)
+  try {
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    logger.info('Creds:' + strCreds)
+    var objCreds = JSON.parse(strCreds)
+    console.log("about to submit")
+    var strList = await callAPI(objCreds,`/service/v1/api/servers/${str_udmg_server}/accounts?limit=9990`)
+    console.log("just got back")
+    jsList=JSON.parse(strList)
+    res.status(200).json(jsList.localAccounts)
+  } catch (error) {
+    // Handle errors
+    logger.error('Error list accounts:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.post('/UDMG/account/addRule', async (req, res) =>  {
+  logger.info(`Performing UDMG Account Rule Addition`)
+  strPartnerCode = req.body.partnerCode
+  strRuleName = req.body.ruleName
+  strRuleType = req.body.ruleType
+  try {
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    strAccountName = `${strPartnerCode}-${str_udmg_server}`
+    logger.info(`/service/v1/api/sb_servers/${str_udmg_server}/accounts/${strAccountName}/authorize/${strRuleName}/${strRuleType}`)
+    var objReturn = await callAPI(objCreds,`/service/v1/api/sb_servers/${str_udmg_server}/accounts/${strAccountName}/authorize/${strRuleName}/${strRuleType}`,"PUT")
+    // jsReturn=JSON.parse(objReturn)
+    res.status(200).json(objReturn)
+  } catch (error) {
+    // Handle errors
+    logger.error(`Error adding rule ${ruleName} to ${strAccountName}`, error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+  logger.info(JSON.stringify(objReturn))
+});
+
+app.post('/UDMG/Transfers', async (req, res) =>  {
+  logger.info(`Performing UDMG Transfers Check`)
+  const baseUrl = `/service/v1/api/transfers`;
+  const params = new URLSearchParams({
+  });
+  params.set('sort', req.body.sort || 'start+');
+  params.set('limit', req.body.limit || '1000');
+  params.set('start', req.body.startDate);
+  params.set('rule', req.body.ruleName);
+  if (req.body.status && req.body.status.length > 0) {
+    req.body.status.forEach(status => params.append('status', status));
+  }
+  try {
+    // Get the JWT token
+    var strCreds = await getJwtToken()
+    var objCreds = JSON.parse(strCreds)
+    // console.log(strCreds)
+    // console.log(baseUrl)
+    // console.log(params.toString())
+    var strTransfers = await callAPI(objCreds,`${baseUrl}?${params.toString()}`)
+    objTransfers = JSON.parse(strTransfers)
+    strReturn = objTransfers.transfers
+    // console.log(strReturn)
+    res.status(200).send(JSON.stringify(strReturn))
+  } catch (error) {
+    // Handle errors
+    logger.error('Error check account:', error)
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+app.get('/getMFRedirectLog', async (req, res) =>  {
+  logger.info(`Getting MF Redirect log`)
+  arrLog = []
+  var lineReader = readline.createInterface({
+    input: require('fs').createReadStream("D:/Operations/log/mf2sn.log")
+  });
+  lineReader.on('line', function (line) {
+    objLine = JSON.parse(line)
+    arrLog.push(objLine)
+  });
+  lineReader.on('close', function () {
+    // arrLog.sort((a,b) => b.timestamp - a.timestamp);
+    res.status(200).send(JSON.stringify(arrLog))
+  })
+
+});
+// Function to count files in each sub-directory
+const countFilesInSubDirectories = (directory) => {
+  const details = [];
+
+  const countFiles = (dir) => {
+    let fileCount = 0;
+    let oldestTimestamp = null;
+
+    const items = fs.readdirSync(dir, { withFileTypes: true });
+
+    items.forEach(item => {
+      const itemPath = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        const subDirResult = countFiles(itemPath);
+        fileCount += subDirResult.fileCount;
+        if (!oldestTimestamp || (subDirResult.oldestTimestamp && subDirResult.oldestTimestamp < oldestTimestamp)) {
+          oldestTimestamp = subDirResult.oldestTimestamp;
+        }
+      } else if (item.isFile()) {
+        fileCount++;
+        const stats = fs.statSync(itemPath);
+        if (!oldestTimestamp || stats.birthtime < oldestTimestamp) {
+          oldestTimestamp = stats.birthtime;
+        }
+      }
+    });
+
+    return { fileCount, oldestTimestamp };
+  };
+
+  try {
+    const items = fs.readdirSync(directory, { withFileTypes: true });
+
+    items.forEach(item => {
+      const itemPath = path.join(directory, item.name);
+      if (item.isDirectory()) {
+        const { fileCount, oldestTimestamp } = countFiles(itemPath);
+        if (fileCount > 0) {
+          details.push({ path: item.name, fileCount, oldestTimestamp });
+        }
+      }
+    });
+  } catch (error) {
+    console.error(`Error accessing ${directory}:`, error.message);
+  }
+
+  return details;
+};
+
+// API endpoint to get the file summary
+app.get('/get-file-summary', (req, res) => {
+  strFolder = req.query.folder
+  try {
+      const details = countFilesInSubDirectories(`F:\\Users\\${strFolder}`);
+      const totalFiles = details.reduce((sum, folder) => sum + folder.fileCount, 0);
+      res.json({ totalFiles, details });
+  } catch (error) {
+      console.error('Error generating file summary:', error.message);
+      res.status(500).json({ error: 'Failed to generate file summary' });
+  }
+});
+// app.use(
+//   "/api",
+//   createProxyMiddleware({
+//     target: "http://127.0.0.1:4000/api",
+//     changeOrigin: true,
+//   })
+// );
+
+app.use(
+  "/api",
+  createProxyMiddleware({
+    target: "http://127.0.0.1:4000",
+    changeOrigin: true,
+    pathRewrite: {
+      '^': '/api', // keep /api prefix
+    },
+  })
+);
+// 👇 serve built React files
+app.use('/dash', express.static(clientDist));
+
+// 👇 serve index.html for React router
+app.get('/dash/*', (req, res) => {
+  res.sendFile(path.join(clientDist, "index.html"));
+});
+app.get('/*', requiresAuth(), function (requ, resp) {
+  standardPageFetch(requ, resp)
+})
